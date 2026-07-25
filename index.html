@@ -4,20 +4,18 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Balwaan Scanner</title>
-    <script src="https://unpkg.com/html5-qrcode"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
     <style>
         body { font-family: sans-serif; background: #f4f7f9; margin: 0; text-align: center; }
         .header { background: #1a73e8; color: white; padding: 15px; font-weight: bold; font-size: 20px; }
-        .container { padding: 20px; display: flex; flex-direction: column; align-items: center; }
-        #reader { width: 100%; max-width: 400px; border-radius: 15px; overflow: hidden; background: black; display: none; margin-bottom:20px;}
-        #start-btn { background: #1a73e8; color: white; border: none; padding: 20px 40px; border-radius: 10px; font-size: 1.2rem; margin-top: 50px; cursor: pointer; font-weight:bold;}
-        #result-card { display: none; background: white; padding: 25px; border-radius: 20px; box-shadow: 0 10px 20px rgba(0,0,0,0.1); width: 90%; max-width: 350px; }
+        #reader { width: 100%; max-width: 400px; margin: 20px auto; border-radius: 15px; overflow: hidden; background: black; display: none; }
+        #start-btn { background: #1a73e8; color: white; border: none; padding: 20px 40px; border-radius: 10px; font-size: 1.2rem; margin-top: 50px; cursor: pointer; }
+        #result-card { display: none; background: white; padding: 25px; border-radius: 20px; box-shadow: 0 10px 20px rgba(0,0,0,0.1); width: 90%; max-width: 350px; margin: 20px auto; border-top: 10px solid #ddd; }
         .status-badge { display: inline-block; padding: 10px 25px; border-radius: 50px; font-weight: bold; font-size: 1.2rem; margin-bottom: 15px; text-transform: uppercase; }
         .status-fresh { background: #dcfce7; color: #166534; border: 2px solid #22c55e; }
         .status-bed { background: #fee2e2; color: #991b1b; border: 2px solid #ef4444; }
         .status-alloted { background: #dbeafe; color: #1e40af; border: 2px solid #3b82f6; }
-        .p-name { font-size: 1.5rem; font-weight: bold; margin: 10px 0; }
-        .btn-next { background: #1a73e8; color: white; border: none; padding: 15px; width: 100%; border-radius: 10px; font-size: 1.1rem; cursor: pointer; font-weight:bold; }
+        .btn-next { background: #1a73e8; color: white; border: none; padding: 15px; width: 100%; border-radius: 10px; font-size: 1.1rem; cursor: pointer; font-weight:bold; margin-top: 20px;}
     </style>
 </head>
 <body>
@@ -25,17 +23,20 @@
     <div class="container">
         <button id="start-btn" onclick="initScanner()">START CAMERA</button>
         <div id="reader"></div>
+        <div id="loading" style="display:none; margin:20px; font-weight:bold;">Searching Database...</div>
+        
         <div id="result-card">
             <div id="status-badge" class="status-badge">STATUS</div>
-            <div id="p-name" class="p-name">Product Name</div>
-            <div id="p-sku" style="margin-bottom:20px; color:#666;">SKU: ---</div>
+            <div id="p-name" style="font-size:1.6rem; font-weight:bold; margin:10px 0;">Product Name</div>
+            <div id="p-sku" style="margin-bottom:10px; color:#666; font-family:monospace;">SKU: ---</div>
+            <div id="p-barcode" style="color:#999; font-size:0.8rem; margin-bottom:15px;">Barcode: ---</div>
             <button class="btn-next" onclick="restart()">SCAN NEXT</button>
         </div>
     </div>
 
     <script>
-        // यहाँ अपना Apps Script URL पेस्ट करें
-        const SCRIPT_URL = "यहाँ_अपना_URL_पेस्ट_करें"; 
+        // --- यहाँ अपना GOOGLE SCRIPT URL दोबारा डालें ---
+        const SCRIPT_URL = "यहाँ_अपना_SCRIPT_URL_डालें"; 
 
         let html5QrCode;
         function initScanner() {
@@ -44,29 +45,50 @@
             html5QrCode = new Html5Qrcode("reader");
             startScan();
         }
+
         function startScan() {
             html5QrCode.start({ facingMode: "environment" }, { fps: 10, qrbox: 250 }, (text) => {
                 html5QrCode.stop().then(() => {
                     document.getElementById('reader').style.display = 'none';
+                    document.getElementById('loading').style.display = 'block';
+                    
+                    // शीट से डेटा मंगाना
                     fetch(`${SCRIPT_URL}?barcode=${encodeURIComponent(text)}`)
-                    .then(res => res.json()).then(showResult);
+                    .then(res => res.json())
+                    .then(data => showResult(data, text))
+                    .catch(err => { alert("Search Error: " + err); restart(); });
                 });
             }).catch(err => alert("Camera Error: " + err));
         }
-        function showResult(data) {
+
+        function showResult(data, scannedText) {
+            document.getElementById('loading').style.display = 'none';
             const card = document.getElementById('result-card');
             const badge = document.getElementById('status-badge');
             card.style.display = 'block';
+
             if(data.found) {
                 document.getElementById('p-name').innerText = data.name;
                 document.getElementById('p-sku').innerText = "SKU: " + data.sku;
+                document.getElementById('p-barcode').innerText = "Barcode: " + data.barcode;
                 badge.innerText = data.status;
-                badge.className = "status-badge status-" + data.status.toLowerCase();
+                
+                // कलर कोडिंग
+                badge.className = "status-badge";
+                let s = data.status.toLowerCase();
+                if(s.includes("bed") || s.includes("bad")) { badge.classList.add("status-bed"); card.style.borderColor = "#ef4444"; }
+                else if(s.includes("fresh")) { badge.classList.add("status-fresh"); card.style.borderColor = "#22c55e"; }
+                else if(s.includes("allot")) { badge.classList.add("status-alloted"); card.style.borderColor = "#3b82f6"; }
             } else {
                 document.getElementById('p-name').innerText = "Not Found";
+                document.getElementById('p-sku').innerText = "Scan Again";
+                document.getElementById('p-barcode').innerText = "Barcode: " + scannedText;
                 badge.innerText = "UNKNOWN";
+                badge.className = "status-badge status-bed";
+                card.style.borderColor = "#ddd";
             }
         }
+
         function restart() {
             document.getElementById('result-card').style.display = 'none';
             document.getElementById('reader').style.display = 'block';
